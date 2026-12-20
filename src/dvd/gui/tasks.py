@@ -6,7 +6,7 @@ import traceback
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
+from PySide6.QtCore import QCoreApplication, QObject, QRunnable, QThreadPool, Signal
 
 
 class _Signals(QObject):
@@ -19,7 +19,9 @@ class _Task(QRunnable):
     def __init__(self, fn: Callable[..., Any], with_progress: bool) -> None:
         super().__init__()
         self.fn, self.with_progress = fn, with_progress
-        self.signals = _Signals()
+        # Parented to the application, so Qt owns it: Python dropping its last reference on a
+        # worker thread never deletes it there; deleteLater does, on the main thread.
+        self.signals = _Signals(QCoreApplication.instance())
 
     def run(self) -> None:
         try:
