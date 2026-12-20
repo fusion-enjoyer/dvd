@@ -46,7 +46,7 @@ from dvd.subs.spumux import add_subtitle_stream
 from dvd.subs.srt import Cue, read_srt, retime
 from dvd.subs.styles import StyleError, for_viewing, load_style
 from dvd.subs.vobsub import extract_vobsub
-from dvd.video import encoders
+from dvd.video import encoders, stream
 from dvd.video.compliance import check as check_video
 from dvd.video.crop import detect_crop
 from dvd.video.hcenc import EncodeSettings
@@ -249,27 +249,32 @@ def prepare_title(
     info = probe(source)
     if info.main_video is None:
         raise BuildError(f"{source.name} has no video track")
-    # Opening the source indexes the whole file the first time (minutes for a large Blu-ray;
-    # cached after). The build needs that index anyway, so crop detection reads from it too.
+    # A constant rate progressive source is read straight through (no index); others are
+    # indexed by BestSource the first time (minutes for a large Blu-ray; cached after), and
+    # crop detection then reads from that index too.
     if report is not None:
         report(f"title {n} index", 0.0)
     check_supported(info.main_video)
-    open_source(source, info.main_video)
+    clip = open_source(source, info.main_video, info.duration)
+    indexed = clip.num_frames and not stream.suitable(info.main_video, info.duration)
     detected = None
     if title.video.crop == "auto":
-        detected = detect_crop(source, info.main_video)
+        detected = detect_crop(source, info.main_video,
+                               duration=None if indexed else info.duration)  # fmt: skip
         if detected is None and warnings is not None:
             warnings.append(f"title {n}: black bars could not be detected; full frame used")
     target = plan_target(info.main_video, project.disc.standard, title.video, detected)
     # Frame count from the decoder is exact; container duration is not.
-    frames = build_clip(source, info.main_video, target, title.video).num_frames
+    frames = build_clip(source, info.main_video, target, title.video,
+                        duration=info.duration).num_frames  # fmt: skip
     return _Prepared(title, source, info, target, frames)
 
 
 def disc_clip(project: Project, p: _Prepared) -> vs.VideoNode:
     """The exact picture that is encoded for a title: the reference for quality metrics."""
     pre = resolve_preprocess(project.disc.profiles, p.title.video.overrides)
-    return build_clip(p.source, p.info.main_video, p.target, p.title.video, pre)
+    return build_clip(p.source, p.info.main_video, p.target, p.title.video, pre,
+                      duration=p.info.duration)  # fmt: skip
 
 
 def _prepare(project: Project, project_file: Path, warnings: list[str],
@@ -410,7 +415,7 @@ def _intro_vob(project: Project, info: SourceInfo, film: _Prepared, budget: Plan
         raise BuildError(f"{kind} {info.path.name}: {exc}") from None
     tag = f"{kind[0]}{k:02}"
     report(f"{kind} {k}", 0.0)
-    clip = build_clip(info.path, v, target, video)
+    clip = build_clip(info.path, v, target, video, duration=info.duration)
     settings = EncodeSettings(
         bitrate=budget.video_kbps, maxrate=budget.peak_kbps, aspect=target.aspect,
         standard=project.disc.standard, pulldown=target.pulldown, interlaced=target.interlaced,

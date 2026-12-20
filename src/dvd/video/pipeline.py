@@ -19,6 +19,7 @@ import vapoursynth as vs
 
 from dvd.probe import VideoTrack
 from dvd.project.model import Crop, Standard, Video
+from dvd.video import stream
 from dvd.video.preprocess import Preprocess
 from dvd.video.tonemap import TRANSFERS, tonemap
 
@@ -94,13 +95,28 @@ def check_supported(v: VideoTrack) -> None:
         raise UnsupportedSource("interlaced sources need deinterlacing, planned for Phase 2")
 
 
-def open_source(source: Path, v: VideoTrack) -> vs.VideoNode:
+def open_source(source: Path, v: VideoTrack, duration: float | None = None) -> vs.VideoNode:
     """The source as constant frame rate video at `v.playback_fps`.
+
+    With the file's `duration`, a constant rate progressive source is read straight through
+    by FFmpeg (`video.stream`): no index of the whole file first, which on a 2-hour HEVC film
+    took 20 minutes. Otherwise, or when the packet count does not match the duration, the
+    source is opened with BestSource.
 
     BestSource reports the true average rate; when it differs from the planned rate (variable
     frame rate phone video, or a container that misreports), the source is reopened with a
     fixed rate: frames are repeated or dropped by their timestamps, so audio stays in sync.
     Rotation metadata is applied by BestSource."""
+    if duration and stream.suitable(v, duration):
+        try:
+            clip = stream.open_stream(source, v)
+        except stream.StreamError:
+            clip = None
+        # The packet count must agree with the duration, else the container is odd: index it.
+        if clip is not None:
+            expected = duration * v.fps
+            if abs(clip.num_frames - expected) <= max(2, 0.002 * clip.num_frames):
+                return clip
     clip = core.bs.VideoSource(str(source), track=v.index)
     rate = v.playback_fps
     if rate and abs(Fraction(clip.fps_num, clip.fps_den) - rate) / rate > Fraction(1, 1000):
@@ -229,12 +245,14 @@ def build_clip(
     video: Video,
     pre: Preprocess = DEFAULT_PREPROCESS,
     clip: vs.VideoNode | None = None,
+    duration: float | None = None,
 ) -> vs.VideoNode:
     """Source -> DVD frame. Scaling, matrix conversion, deband and bars run at 16 bits; the
     single step down to 8 bits is the final dither, so no stage adds its own rounding bands.
-    `clip`: a few source frames already taken (previews), instead of the whole file."""
+    `clip`: a few source frames already taken (previews), instead of the whole file.
+    `duration`: the file's, which lets the source be read without an index (`open_source`)."""
     check_supported(v)
-    clip = clip if clip is not None else open_source(source, v)
+    clip = clip if clip is not None else open_source(source, v, duration)
     crop = target.crop
     if any((crop.left, crop.right, crop.top, crop.bottom)):
         clip = core.std.Crop(clip, crop.left, crop.right, crop.top, crop.bottom)
