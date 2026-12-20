@@ -77,8 +77,13 @@ def set_audio_included(title: Title, info: SourceInfo, index: int, included: boo
 
 
 def set_default_audio(title: Title, index: int) -> None:
+    """The first disc track made from source stream `index` becomes the default. A stream
+    can give two disc tracks (5.1 and its stereo copy); marking both made the title invalid
+    and every later edit of the project was refused."""
+    found = False
     for a in title.audio:
-        a.default = a.track == index
+        a.default = a.track == index and not found
+        found = found or a.default
 
 
 def set_subtitle_included(title: Title, index: int, lang: str | None, included: bool) -> None:

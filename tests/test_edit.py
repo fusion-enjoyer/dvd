@@ -67,3 +67,38 @@ def test_add_and_remove_srt_file(setup):
     assert sub.default
     remove_subtitle_file(title, "alt/film.en.srt")
     assert all(s.file is None for s in title.subtitles)
+
+
+def test_default_audio_with_a_stereo_copy_marks_one_track(setup):
+    """The 5.1 track and its stereo copy share a source stream; only the first is the
+    default, and the project still saves and loads."""
+    from dvd.profiles import resolve
+    from dvd.project import load, save
+    from dvd.project.edit import apply_audio_profile
+    from dvd.project.model import Profiles
+
+    title, info, tmp_path = setup
+    set_default_audio(title, 1)  # the 5.1 track
+    apply_audio_profile(title, info, resolve(Profiles(audio="hepsi")))
+    assert [(a.track, a.channels) for a in title.audio] == [(1, "5.1"), (1, "2.0"), (2, "2.0")]
+    set_default_audio(title, 2)
+    set_default_audio(title, 1)
+    assert [a.default for a in title.audio] == [True, False, False]
+    project = new_project(info, tmp_path)
+    project.titles[0] = title
+    save(project, tmp_path / "kopya.dvd.yaml")
+    assert load(tmp_path / "kopya.dvd.yaml").titles[0].audio[0].default
+
+
+def test_an_invalid_project_is_not_saved(setup):
+    from dvd.project import ProjectError, load, new_project, save
+
+    title, info, tmp_path = setup
+    project = new_project(info, tmp_path)
+    path = tmp_path / "gecerli.dvd.yaml"
+    save(project, path)
+    for a in project.titles[0].audio:
+        a.default = True  # what the old default-audio edit did with a stereo copy
+    with pytest.raises(ProjectError, match="only one audio track"):
+        save(project, path)
+    load(path)  # the file on disk is still the valid one

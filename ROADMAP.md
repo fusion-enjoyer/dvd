@@ -143,6 +143,10 @@ Amaç: Tek film → oynatılabilir ISO. Kalite ikincil; boru hattı uçtan uca �
   - [x] Menü sayfasında "Düzenle": butonları sürükle / boyutlandır / yön tuşlarıyla kaydır, buton yazısını değiştir, varsayılana döndür; TV güvenli alan çizgileri (%90 / %80); kumanda yönleri okla gösterilir; çakışan butonlar kırmızı ve build uyarısı. Değişiklikler sayfanın `edits` alanına buton bazında yazılır
   - [x] Yönlerin editörde elle bağlanması
   - [x] Katmanlar: yazı, resim (PNG/JPEG, saydamlık korunur), kutu (renk + saydamlık); Düzenle görünümünde ekle / taşı / boyutlandır / yazısını ve rengini değiştir / sil; sayfanın `layers` listesinde, durağan görüntüye çizilir
+- [ ] **Menü editörü v2**
+  - [ ] Önizlemenin üzerinde doğrudan düzenleme: ayrı "Düzenle" görünümüne geçmeden görünen her öğe (başlık, logo, alt başlıklar, butonlar, bölüm kareleri, katmanlar) tıklanıp sürüklenebilsin, büyütülüp küçültülebilsin. Bugün yalnız butonlar ve eklenen katmanlar taşınıyor (kullanıcı isteği, 2026-12-20)
+  - [ ] Önizleme hızı: bölüm kareleri artık süreç içinde bir kez çözülüyor (Deadpool, 19 bölüm: ilk çizim 40 → 16,5 sn, sonrakiler 0,2 sn), adaylar gerektikçe, aynı anda tek çizim. Kalan: sayfa kareler hazır olmadan gösterilsin, kareler program kapanınca da saklansın
+  - [ ] Sinematik şablonda bölüm sayfasının başlığı karelerin altında kalıyor
 - [x] **DVD VM simülatörü v1**: menüleri yakmadan klavyeyle gezme: diske giden buton komutlarını (jump title/menu, audio, subtitle, button) yorumlar; Menü sayfasında "Klavyeyle dene" (yön tuşları, Enter, Esc = Menü tuşu), ses/altyazı durumu ve oynatılacak bölüm gösterilir
 
 **Bitti kriteri:** Editörde tasarlanan statik menüler gerçek oynatıcıda doğru çalışıyor.

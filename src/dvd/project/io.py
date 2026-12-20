@@ -59,8 +59,14 @@ def dumps(project: Project) -> str:
 
 
 def save(project: Project, path: Path | str) -> None:
-    """Write atomically, so an interrupted autosave never leaves a half-written project."""
+    """Write atomically, so an interrupted autosave never leaves a half-written project, and
+    only a project that loads again: edits change the models in place, which pydantic does
+    not check, and an invalid file could not be opened afterwards."""
     path = Path(path)
+    try:
+        Project.model_validate(project.model_dump(mode="json", exclude_none=True))
+    except ValidationError as exc:
+        raise ProjectError(f"not saved, the project has errors:\n{format_errors(exc)}") from None
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=".yaml")
     try:

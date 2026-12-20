@@ -418,6 +418,7 @@ EN: dict[str, str] = {
     "menu.view.plain": "Normal",
     "menu.view.lit": "Selected button",
     "menu.rendering": "Drawing the menu pages…",
+    "menu.rendering_thumbs": "Taking the chapter pictures from the film…",
     "menu.view.try": "Try with the keyboard",
     "menu.view.edit": "Edit",
     "menu.edit.label": "Button text",

@@ -7,7 +7,7 @@ Arama sırası: `DVD_TOOLS_DIR` ortam değişkeni (yoksa bu klasör) ve onun bir
 
 | Araç | Sürüm | Görev | Kaynak | Lisans | Uygulamayla dağıtım | Yer |
 |---|---|---|---|---|---|---|
-| FFmpeg / ffprobe | 9.0.2 (gyan.dev full **shared** build) | Decode, AC-3 encode, analiz | https://www.gyan.dev/ffmpeg/builds/ `ffmpeg-release-full-shared.7z`, `bin/` içindeki exe ve DLL'ler (ffplay hariç) | GPL | Evet (GPL) | `tools/ffmpeg/` |
+| FFmpeg / ffprobe | 9.0.2 (gyan.dev full **shared** build) | Decode, AC-3 encode, analiz | https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-full_build-shared.7z (sürümü sabit adres; `ffmpeg-release-full-shared.7z` hep en yenisini indirir ve 9.1 ile 3 test düşüyor), `bin/` içindeki exe ve DLL'ler (ffplay hariç) | GPL | Evet (GPL) | `tools/ffmpeg/` |
 | VapourSynth | R81 | Ön işleme | PyPI `vapoursynth` (uv ile `.venv`'e kurulur) | LGPL 2.1 | Evet | `.venv` |
 | vszip | 22.1.0 | Deband, dither, kalite metrikleri (SSIMULACRA2, XPSNR) | PyPI `vapoursynth-vszip` | MIT | Evet | `.venv` |
 | BestSource | R22 | VapourSynth kaynak okuyucu (MKV, M2TS, MP4...) | PyPI `vapoursynth-bestsource` | MIT | Evet | `.venv` |
@@ -18,7 +18,7 @@ Arama sırası: `DVD_TOOLS_DIR` ortam değişkeni (yoksa bu klasör) ve onun bir
 
 ## Kurulum (yeni makine)
 
-1. `winget install MSYS2.MSYS2 7zip.7zip JRSoftware.InnoSetup` ve `uv sync`; FFmpeg shared derlemesini `tools/ffmpeg/` içine aç
+1. `winget install astral-sh.uv MSYS2.MSYS2 7zip.7zip JRSoftware.InnoSetup` ve `uv sync`; FFmpeg 9.0.2 shared derlemesini (yukarıdaki sabit adres) `tools/ffmpeg/` içine aç
 2. HCEnc zip'ini `tools/hcenc/` içine aç; AviSynth+ arşivindeki `x86/AviSynth.dll`'i yanına koy.
 3. MSYS2'de derleme paketleri: `pacman -S base-devel autotools gettext-devel mingw-w64-i686-gcc mingw-w64-ucrt-x86_64-{gcc,pkgconf,libxml2,libpng,freetype,fribidi,fontconfig,libdvdread}`
 4. `bash native/dvdsource/build.sh` ve `bash native/dvdauthor/build.sh`

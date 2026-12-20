@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -136,14 +137,17 @@ def copy_licenses() -> None:
     )
 
 
-def smoke_test() -> None:
+def smoke_test(home: Path) -> None:
+    """`home` is an empty folder standing in for the user's profile, so the checks neither
+    need nor touch the real settings."""
     step("smoke test: dvd doctor with a clean PATH")
     env = {"PATH": str(SYSTEM32), "SYSTEMROOT": "C:\\Windows"}
+    env |= dict.fromkeys(("USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"), str(home))
     out = subprocess.run([APP / "dvd.exe", "doctor"], env=env, capture_output=True, text=True,
                          encoding="utf-8")  # fmt: skip
-    print(out.stdout)
+    print(out.stdout, out.stderr[-2000:])
     if out.returncode != 0:
-        raise SystemExit("packaged app is missing a required tool")
+        raise SystemExit("dvd doctor failed in the packaged app")
     for line in out.stdout.splitlines():
         if line.startswith("ok") and "DVDStudio" not in line and "VapourSynth" not in line:
             raise SystemExit(f"tool found outside the package: {line}")
@@ -189,7 +193,8 @@ def main() -> None:
     copy_tools()
     build_launchers()
     copy_licenses()
-    smoke_test()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
+        smoke_test(Path(home))
     if not args.no_installer:
         build_installer()
     size = sum(f.stat().st_size for f in APP.rglob("*") if f.is_file())

@@ -424,6 +424,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "menu.view.plain": "Normal",
         "menu.view.lit": "Seçili buton",
         "menu.rendering": "Menü sayfaları çiziliyor…",
+        "menu.rendering_thumbs": "Bölüm kareleri filmden alınıyor…",
         "menu.view.try": "Klavyeyle dene",
         "menu.view.edit": "Düzenle",
         "menu.edit.label": "Buton yazısı",
