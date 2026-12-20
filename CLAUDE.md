@@ -5,8 +5,10 @@ Kullanıcıyla Türkçe konuşulur; belgeler Türkçe.
 
 ## Durum
 
-Tasarım/planlama aşaması — henüz kod yok. Kod Windows'ta yazılacak.
-Sıradaki adım: `docs/kararlar.md`'deki açık kararlara bak (arayüz: Python + PySide6 kararlaştırıldı), sonra ROADMAP.md **Faz 0**.
+Kod büyük ölçüde yazıldı: ROADMAP Faz 1–8'in çoğu işaretli (`src/dvd`, testler `tests/`). Kod Windows'ta çalışır;
+encode/build/arayüz testleri araç zinciri ister (`tools/README.md`, FFmpeg 9.0.2'ye sabit).
+Açık kalanlar: gerçek oynatıcıda ilk disk testi (Sony DVP-NS38), test korpusu ve referans DVD'lerle kalite kalibrasyonu,
+gerçek yazıcıyla yakma, yayın yolu (GitHub Releases) ve HCEnc dağıtım izni.
 
 ## Belgeler
 
