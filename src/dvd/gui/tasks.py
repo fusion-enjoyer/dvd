@@ -50,6 +50,15 @@ def run(
     task.signals.failed.connect(on_failed)
     if on_progress:
         task.signals.progress.connect(on_progress)
-    for sig in (task.signals.done, task.signals.failed):
-        sig.connect(lambda *_: _running.discard(task))
+    signals = task.signals
+
+    def forget(*_args) -> None:
+        # Drop every reference once the result is delivered: a slot that captured the task
+        # kept task, signals and connections alive forever (10,000 previews, 0 freed).
+        _running.discard(task)
+        task.signals = None
+        signals.deleteLater()
+
+    for sig in (signals.done, signals.failed):
+        sig.connect(forget)
     QThreadPool.globalInstance().start(task)
