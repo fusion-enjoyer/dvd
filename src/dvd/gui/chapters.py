@@ -63,6 +63,9 @@ class ChaptersPage(QWidget):
         self.speedup = 1.0
         self.thumbs: dict[tuple[float, Choices], QImage] = {}
         self.suggesting = False
+        self.fetching = False  # chapter pictures are being taken from the film
+        self.shown: list[tuple[float, Choices]] = []  # the chapters in the list now
+        self.thumb_labels: dict[tuple[float, Choices], QLabel] = {}
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -138,11 +141,14 @@ class ChaptersPage(QWidget):
             w.setParent(None)
             w.deleteLater()
         title = self.project.titles[0]
+        self.shown = list(chapters)
+        self.thumb_labels = {}
         for row, (at, choices) in enumerate(chapters):
             number = _label(f"{row + 1:02}", "mono")
             thumb = QLabel()
             thumb.setFixedSize(*THUMB)
             thumb.setObjectName("videoWell")
+            self.thumb_labels[(at, choices)] = thumb
             if (at, choices) in self.thumbs:
                 thumb.setPixmap(QPixmap.fromImage(self.thumbs[(at, choices)]))
             when = QLineEdit(edit.format_time(at))
@@ -168,19 +174,35 @@ class ChaptersPage(QWidget):
                 self.grid.addWidget(w, row, col)
                 w.show()
         self.grid.setColumnStretch(6, 1)
+        self._fetch_missing(chapters)
+
+    def _fetch_missing(self, chapters: list[tuple[float, Choices]]) -> None:
+        """Take the pictures not shown yet, one batch at a time: every edit redraws the list,
+        and starting a batch per redraw kept the machine busy decoding the same frames."""
         missing = [c for c in chapters if c not in self.thumbs]
-        if missing and self.info is not None and self.info.main_video is not None:
-            tasks.run(lambda: thumbnails(self.source, self.info, missing), self._thumbs_ready,
-                      lambda _msg: None)  # fmt: skip
+        if self.fetching or not missing or self.info is None or self.info.main_video is None:
+            return
+        self.fetching = True
+
+        def failed(_message: str) -> None:
+            self.fetching = False
+
+        tasks.run(lambda: thumbnails(self.source, self.info, missing), self._thumbs_ready,
+                  failed)  # fmt: skip
 
     def _thumb(self, start: float, frame: float | None) -> None:
         title = self.project.titles[0]
         self._set(lambda: edit.set_chapter_thumb(title, start, frame))
 
     def _thumbs_ready(self, images: dict[tuple[float, Choices], QImage]) -> None:
+        """Put the pictures into the rows in place. Rebuilding the list here replaced the
+        buttons under the mouse while they were being clicked."""
+        self.fetching = False
         self.thumbs.update(images)
-        if self.project is not None:
-            self.show_project(self.project, self.info, self.source, self.speedup)
+        for key, image in images.items():
+            if (label := self.thumb_labels.get(key)) is not None:
+                label.setPixmap(QPixmap.fromImage(image))
+        self._fetch_missing(self.shown)  # rows the edits added meanwhile
 
     # ----------------------------------------------------------------- edits
 

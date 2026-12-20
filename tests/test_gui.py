@@ -200,6 +200,8 @@ def test_chapters_page_edits_and_shows_frames(app, tmp_path: Path):
     page, project_file = w.chapters_page, tmp_path / "bolum.dvd.yaml"
     assert page.mode.currentData() == "from-source" and page.grid.rowCount() >= 2
     assert page.thumbs  # frames for the chapter list arrived
+    shown = page.thumb_labels.values()  # and went into the rows in place, no rebuild
+    assert shown and all(not label.pixmap().isNull() for label in shown)
 
     page.mode.setCurrentIndex(page.mode.findData("manual"))
     assert load(project_file).titles[0].chapters == ["0:00:00.000", "0:00:04.000"]
