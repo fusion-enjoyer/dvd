@@ -335,6 +335,46 @@ def test_automatic_chapter_picture_skips_a_black_opening(tmp_path: Path):
     assert set(picked) == {0.0, 3.0}
 
 
+def test_menu_frames_are_decoded_once_and_only_as_needed(tmp_path: Path, monkeypatch):
+    """The preview redraws on every change; the chapter frames must not be decoded again, and
+    candidates after the first lively one are not decoded at all."""
+    import subprocess
+
+    from dvd import toolchain
+    from dvd.menu import pictures
+    from dvd.probe import probe
+    from dvd.video import frames
+
+    ffmpeg = toolchain.find_executable(["ffmpeg.exe", "ffmpeg"], toolchain.tool_dirs())
+    if ffmpeg is None:
+        pytest.skip("ffmpeg not installed")
+    src = tmp_path / "canli.mkv"
+    subprocess.run(
+        [str(ffmpeg), "-v", "error", "-y", "-f", "lavfi",
+         "-i", "testsrc2=size=640x360:rate=25:duration=6", "-c:v", "libx264", "-preset",
+         "ultrafast", str(src)],
+        check=True,
+    )  # fmt: skip
+    info = probe(src)
+    pictures.clear_frame_cache()
+    seeks: list[float] = []
+    real_grab = frames.grab
+
+    def counting_grab(source, v, at, count=1):
+        seeks.append(at)
+        return real_grab(source, v, at, count)
+
+    monkeypatch.setattr(frames, "grab", counting_grab)
+    wanted = {0.0: (0.0, 1.0, 2.5, 5.0), 3.0: (3.0, 4.0)}
+    first = pictures.pick_frames(src, info, wanted, (160, 90))
+    assert seeks == [0.0, 3.0]  # the first candidates are lively: the rest are never decoded
+    again = pictures.pick_frames(src, info, wanted, (160, 90))
+    assert seeks == [0.0, 3.0]  # nothing decoded the second time
+    assert again[0.0] == first[0.0]
+    pictures.frame_images(src, info, [0.0], (320, 180))
+    assert seeks == [0.0, 3.0, 0.0]  # another size is another picture
+
+
 def test_layers_are_drawn_into_the_page_picture(tmp_path: Path):
     from fractions import Fraction
 

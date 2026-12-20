@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from pathlib import Path
 
 from PySide6.QtGui import QColor, QImage
@@ -20,10 +21,35 @@ def to_qimage(rgb, n: int) -> QImage:
     return QImage(pixels.data, w, h, w * 3, QImage.Format.Format_RGB888).copy()
 
 
+# Frames already decoded in this process, newest last. The menu preview is redrawn on every
+# change and asks for the same chapter frames each time; decoding them again from a 1080p
+# HEVC file took minutes. Keyed by the file's identity (path, size, change time), so an edited
+# or replaced file is decoded afresh.
+_FRAMES: OrderedDict[tuple, QImage] = OrderedDict()
+_FRAMES_BUDGET = 192 * 1024 * 1024  # bytes of pixels kept
+_frames_bytes = 0
+
+
+def _remember(key: tuple, image: QImage) -> None:
+    global _frames_bytes
+    _FRAMES[key] = image
+    _frames_bytes += image.sizeInBytes()
+    while _frames_bytes > _FRAMES_BUDGET and len(_FRAMES) > 1:
+        _key, old = _FRAMES.popitem(last=False)
+        _frames_bytes -= old.sizeInBytes()
+
+
+def clear_frame_cache() -> None:
+    global _frames_bytes
+    _FRAMES.clear()
+    _frames_bytes = 0
+
+
 def frame_images(source: Path, info: SourceInfo, times: list[float],
                  size: tuple[int, int]) -> dict[float, QImage]:  # fmt: skip
     """Frames at source times, scaled to `size` (square pixels), tone mapped like the disc.
-    Each is taken by seeking, so no index of the whole file is needed."""
+    Each is taken by seeking, so no index of the whole file is needed. Frames decoded before
+    in this process are reused."""
     import vapoursynth as vs
 
     from dvd.video.frames import grab
@@ -31,10 +57,22 @@ def frame_images(source: Path, info: SourceInfo, times: list[float],
 
     v = info.main_video
     w, h = size
+    try:
+        st = Path(source).stat()
+        ident: tuple | None = (str(Path(source).resolve()), st.st_size, st.st_mtime_ns, v.index)
+    except OSError:
+        ident = None
     out = {}
     for at in times:
+        key = (*ident, w, h, round(at, 3)) if ident is not None else None
+        if key is not None and key in _FRAMES:
+            _FRAMES.move_to_end(key)
+            out[at] = _FRAMES[key]
+            continue
         small = scale_to_sd(grab(source, v, at), v, w, h, "bicubic", "709", vs.YUV444P16)
         out[at] = to_qimage(vs.core.resize.Point(small, format=vs.RGB24, matrix_in_s="709"), 0)
+        if key is not None:
+            _remember(key, out[at])
     return out
 
 
@@ -58,13 +96,18 @@ def pick_frames(source: Path, info: SourceInfo, wanted: dict[float, tuple[float,
                 size: tuple[int, int]) -> dict[float, QImage]:  # fmt: skip
     """For each key time, the first candidate frame that is lively enough, else the liveliest
     one. Keys without candidates show their own time."""
-    candidates = {key: choices or (key,) for key, choices in wanted.items()}
-    images = frame_images(source, info, sorted({t for c in candidates.values() for t in c}), size)
     out = {}
-    for key, choices in candidates.items():
-        scored = [(lively(images[t]), t) for t in choices]
-        good = next((t for score, t in scored if score >= GOOD_ENOUGH), None)
-        out[key] = images[good if good is not None else max(scored)[1]]
+    for key, choices in wanted.items():
+        scored = []
+        for at in choices or (key,):  # decoded one by one: the first lively one ends the search
+            image = frame_images(source, info, [at], size)[at]
+            score = lively(image)
+            if score >= GOOD_ENOUGH:
+                out[key] = image
+                break
+            scored.append((score, image))
+        else:
+            out[key] = max(scored, key=lambda s: s[0])[2]
     return out
 
 
