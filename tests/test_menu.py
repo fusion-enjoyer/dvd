@@ -375,6 +375,13 @@ def test_menu_frames_are_decoded_once_and_only_as_needed(tmp_path: Path, monkeyp
     assert again[0.0] == first[0.0]
     pictures.frame_images(src, info, [0.0], (320, 180))
     assert seeks == [0.0, 3.0, 0.0]  # another size is another picture
+    assert pictures.frame_images(src, info, [1.0], (160, 90), cached_only=True) == {}
+    pictures.clear_frame_cache()  # as when the program is opened again: the disk copy is used
+    reopened = pictures.pick_frames(src, info, wanted, (160, 90), cached_only=True)
+    assert set(reopened) == {0.0, 3.0} and seeks == [0.0, 3.0, 0.0]
+    assert reopened[0.0].size() == first[0.0].size()
+    pictures.clear_frame_cache(disk=True)
+    assert pictures.pick_frames(src, info, wanted, (160, 90), cached_only=True) == {}
 
 
 def test_layers_are_drawn_into_the_page_picture(tmp_path: Path):

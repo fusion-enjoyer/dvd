@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 import threading
 from collections import OrderedDict
+from contextlib import suppress
 from pathlib import Path
 
 from PySide6.QtGui import QColor, QImage
@@ -22,14 +25,28 @@ def to_qimage(rgb, n: int) -> QImage:
     return QImage(pixels.data, w, h, w * 3, QImage.Format.Format_RGB888).copy()
 
 
-# Frames already decoded in this process, newest last. The menu preview is redrawn on every
-# change and asks for the same chapter frames each time; decoding them again from a 1080p
-# HEVC file took minutes. Keyed by the file's identity (path, size, change time), so an edited
-# or replaced file is decoded afresh.
+# Frames already decoded, newest last. The menu preview is redrawn on every change and asks
+# for the same chapter frames each time; decoding them again from a 1080p HEVC file took
+# minutes. Keyed by the file's identity (path, size, change time), so an edited or replaced
+# file is decoded afresh. Kept in memory and, as PNG files, on disk (DVD_FRAME_CACHE, else
+# %LOCALAPPDATA%\DVD Studyo\frames), so a reopened project shows its menus at once.
 _FRAMES: OrderedDict[tuple, QImage] = OrderedDict()
-_FRAMES_BUDGET = 192 * 1024 * 1024  # bytes of pixels kept
+_FRAMES_BUDGET = 192 * 1024 * 1024  # bytes of pixels kept in memory
+_DISK_BUDGET = 512 * 1024 * 1024  # bytes of PNG files kept on disk
 _frames_bytes = 0
 _frames_lock = threading.Lock()  # previews render on worker threads
+
+
+def frame_cache_dir() -> Path:
+    if env := os.environ.get("DVD_FRAME_CACHE"):
+        return Path(env)
+    base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+    return (Path(base) if base else Path.home() / ".cache") / "DVD Studyo" / "frames"
+
+
+def _disk_path(key: tuple) -> Path:
+    digest = hashlib.sha256(repr(key).encode("utf-8")).hexdigest()[:32]
+    return frame_cache_dir() / f"{digest}.png"
 
 
 def _remember(key: tuple, image: QImage) -> None:
@@ -43,18 +60,76 @@ def _remember(key: tuple, image: QImage) -> None:
         _frames_bytes -= old.sizeInBytes()
 
 
-def clear_frame_cache() -> None:
+def _cached(key: tuple) -> QImage | None:
+    with _frames_lock:
+        image = _FRAMES.get(key)
+        if image is not None:
+            _FRAMES.move_to_end(key)
+            return image
+    path = _disk_path(key)
+    if not path.is_file():
+        return None
+    image = QImage(str(path))
+    if image.isNull():
+        return None
+    with suppress(OSError):
+        os.utime(path)  # recently used: kept when the folder is trimmed
+    with _frames_lock:
+        _remember(key, image)
+    return image
+
+
+def _store(key: tuple, image: QImage) -> None:
+    with _frames_lock:
+        _remember(key, image)
+    folder = frame_cache_dir()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        path = _disk_path(key)
+        tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
+        if image.save(str(tmp), "PNG"):
+            os.replace(tmp, path)
+        _trim_disk(folder)
+    except OSError:
+        pass  # the cache is a convenience; a read-only or full disk only makes it slower
+
+
+def _trim_disk(folder: Path) -> None:
+    files = [(f.stat().st_mtime, f.stat().st_size, f) for f in folder.glob("*.png")]
+    total = sum(size for _m, size, _f in files)
+    for _mtime, size, f in sorted(files):
+        if total <= _DISK_BUDGET:
+            break
+        with suppress(OSError):
+            f.unlink()
+            total -= size
+
+
+def clear_frame_cache(disk: bool = False) -> None:
     global _frames_bytes
     with _frames_lock:
         _FRAMES.clear()
         _frames_bytes = 0
+    if disk:
+        for f in frame_cache_dir().glob("*.png"):
+            with suppress(OSError):
+                f.unlink()
 
 
-def frame_images(source: Path, info: SourceInfo, times: list[float],
-                 size: tuple[int, int]) -> dict[float, QImage]:  # fmt: skip
+def _frame_key(source: Path, info: SourceInfo, size: tuple[int, int], at: float) -> tuple | None:
+    try:
+        st = Path(source).stat()
+    except OSError:
+        return None
+    ident = (str(Path(source).resolve()), st.st_size, st.st_mtime_ns, info.main_video.index)
+    return (*ident, size[0], size[1], round(at, 3))
+
+
+def frame_images(source: Path, info: SourceInfo, times: list[float], size: tuple[int, int],
+                 cached_only: bool = False) -> dict[float, QImage]:  # fmt: skip
     """Frames at source times, scaled to `size` (square pixels), tone mapped like the disc.
     Each is taken by seeking, so no index of the whole file is needed. Frames decoded before
-    in this process are reused."""
+    are reused; with `cached_only` nothing is decoded and missing frames are left out."""
     import vapoursynth as vs
 
     from dvd.video.frames import grab
@@ -62,26 +137,19 @@ def frame_images(source: Path, info: SourceInfo, times: list[float],
 
     v = info.main_video
     w, h = size
-    try:
-        st = Path(source).stat()
-        ident: tuple | None = (str(Path(source).resolve()), st.st_size, st.st_mtime_ns, v.index)
-    except OSError:
-        ident = None
     out = {}
     for at in times:
-        key = (*ident, w, h, round(at, 3)) if ident is not None else None
-        with _frames_lock:
-            cached = _FRAMES.get(key) if key is not None else None
-            if cached is not None:
-                _FRAMES.move_to_end(key)
+        key = _frame_key(source, info, size, at)
+        cached = _cached(key) if key is not None else None
         if cached is not None:
             out[at] = cached
+            continue
+        if cached_only:
             continue
         small = scale_to_sd(grab(source, v, at), v, w, h, "bicubic", "709", vs.YUV444P16)
         out[at] = to_qimage(vs.core.resize.Point(small, format=vs.RGB24, matrix_in_s="709"), 0)
         if key is not None:
-            with _frames_lock:
-                _remember(key, out[at])
+            _store(key, out[at])
     return out
 
 
@@ -102,14 +170,19 @@ GOOD_ENOUGH = 18.0  # `lively` score at which the first candidate is taken
 
 
 def pick_frames(source: Path, info: SourceInfo, wanted: dict[float, tuple[float, ...]],
-                size: tuple[int, int]) -> dict[float, QImage]:  # fmt: skip
+                size: tuple[int, int],
+                cached_only: bool = False) -> dict[float, QImage]:  # fmt: skip
     """For each key time, the first candidate frame that is lively enough, else the liveliest
-    one. Keys without candidates show their own time."""
+    one. Keys without candidates show their own time. With `cached_only` nothing is decoded:
+    keys whose choice needs a frame not decoded before are left out."""
     out = {}
     for key, choices in wanted.items():
         scored = []
         for at in choices or (key,):  # decoded one by one: the first lively one ends the search
-            image = frame_images(source, info, [at], size)[at]
+            got = frame_images(source, info, [at], size, cached_only)
+            if at not in got:
+                break  # cached_only, and this candidate was never decoded
+            image = got[at]
             score = lively(image)
             if score >= GOOD_ENOUGH:
                 out[key] = image
@@ -163,8 +236,10 @@ def layer_images(pages: list, project_dir: Path) -> dict[str, QImage]:
 
 
 def button_pictures(pages: list, sources: list[Path], infos: list[SourceInfo],
-                    display: tuple[int, int]) -> dict[tuple[int, float], QImage]:  # fmt: skip
-    """The frames the chapter and episode buttons show, keyed by (title index, time)."""
+                    display: tuple[int, int],
+                    cached_only: bool = False) -> dict[tuple[int, float], QImage]:  # fmt: skip
+    """The frames the chapter and episode buttons show, keyed by (title index, time). With
+    `cached_only`, only those that need no decoding."""
     wanted: dict[int, dict[float, tuple[float, ...]]] = {}
     for page in pages:
         for b in page.buttons:
@@ -174,6 +249,6 @@ def button_pictures(pages: list, sources: list[Path], infos: list[SourceInfo],
     size = (width, round(width * 9 / 16))
     out = {}
     for k, times in wanted.items():
-        images = pick_frames(sources[k], infos[k], times, size)
+        images = pick_frames(sources[k], infos[k], times, size, cached_only)
         out.update({(k, t): image for t, image in images.items()})
     return out

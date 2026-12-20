@@ -50,8 +50,11 @@ OPTIONAL = ("chapters", "languages")  # pages the user can leave out; main is al
 
 
 def render_preview(project: Project, infos: list[SourceInfo], sources: list[Path],
-                   project_dir: Path, frame: tuple, display: tuple[int, int]) -> list:  # fmt: skip
-    """(page, rendered page) for every disc menu page, drawn as the build draws them."""
+                   project_dir: Path, frame: tuple, display: tuple[int, int],
+                   quick: bool = False) -> tuple[list, bool]:  # fmt: skip
+    """(page, rendered page) for every disc menu page, drawn as the build draws them, and
+    whether every chapter picture is in. `quick`: decode no chapter frames, draw the ones
+    decoded before and placeholders for the rest (the full render follows)."""
     from dvd.menu.layout import expand
     from dvd.menu.pictures import background_image, button_pictures, layer_images, logo_image
     from dvd.menu.render import render_page
@@ -60,12 +63,15 @@ def render_preview(project: Project, infos: list[SourceInfo], sources: list[Path
     pages = expand(project, infos)
     backdrop = background_image(project.menus.background, sources[0], infos[0], project_dir,
                                 display)  # fmt: skip
-    thumbs = button_pictures(pages, sources, infos, display)
+    thumbs = button_pictures(pages, sources, infos, display, cached_only=quick)
+    complete = all((b.thumb_title, b.thumb) in thumbs
+                   for page in pages for b in page.buttons if b.thumb is not None)  # fmt: skip
     tpl = template(project.menus.template)
     logo = logo_image(project.menus.logo, project_dir)
     pictures = layer_images(pages, project_dir)
-    return [(page, render_page(page, frame, backdrop, thumbs, tpl, logo, pictures))
-            for page in pages]  # fmt: skip
+    rendered = [(page, render_page(page, frame, backdrop, thumbs, tpl, logo, pictures))
+                for page in pages]  # fmt: skip
+    return rendered, complete
 
 
 def compose(rendered, button: int | None, layer: str = "highlight") -> QImage:
@@ -342,7 +348,9 @@ class MenuEditorPage(QWidget):
                 "color": bg.color}[key]  # fmt: skip
         self.bg_action.setText(text)
 
-    def _refresh_preview(self) -> None:
+    def _refresh_preview(self, quick: bool = True) -> None:
+        """Draw the pages: first at once with the chapter pictures decoded before (others as
+        placeholders), then, if some were missing, again once they are taken from the film."""
         self.dirty = False
         if self.project is None or self.project.menus is None or self.frame is None:
             self.previews = []
@@ -355,10 +363,10 @@ class MenuEditorPage(QWidget):
         self.rendering = True
         self.request += 1
         request = self.request
-        self.status.setText(t("menu.rendering"))
+        self.status.setText(t("menu.rendering" if quick else "menu.rendering_thumbs"))
         frame = self.frame
         display = (round(frame[1] * frame[2]), frame[1])
-        args = (self.project, self.infos, self.sources, self.project_dir, frame, display)
+        args = (self.project, self.infos, self.sources, self.project_dir, frame, display, quick)
 
         def finished() -> bool:
             """True when this render is still the one wanted (nothing changed meanwhile)."""
@@ -373,9 +381,10 @@ class MenuEditorPage(QWidget):
             if finished():
                 self.status.setText(message)
 
-        def done(previews) -> None:
+        def done(result) -> None:
             if not finished():
                 return
+            previews, complete = result
             self.previews = previews
             current = self.page_list.currentIndex()
             ids = [page.id for page, _r in previews]
@@ -391,6 +400,8 @@ class MenuEditorPage(QWidget):
             self.status.setText("")
             self._new_simulator()
             self._show_preview()
+            if not complete and quick:
+                self._refresh_preview(quick=False)
 
         tasks.run(lambda: render_preview(*args), done, failed)
 
