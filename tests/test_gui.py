@@ -6,7 +6,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QThreadPool  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QThreadPool  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 from dvd import toolchain  # noqa: E402
@@ -22,7 +22,17 @@ FFMPEG = toolchain.find_executable(["ffmpeg.exe", "ffmpeg"], toolchain.tool_dirs
 def app():
     application = QApplication.instance() or QApplication([])
     load_fonts()
-    return application
+    yield application
+    # Tear the windows down while Qt and Python are both whole. Left to interpreter exit, the
+    # widgets were destroyed in no particular order after parts of Qt were gone, and Python
+    # crashed on the way out (access violation, no Python frame) in about half the runs.
+    QThreadPool.globalInstance().waitForDone(60000)
+    for widget in QApplication.topLevelWidgets():
+        widget.close()
+        widget.deleteLater()
+    application.processEvents()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    application.processEvents()
 
 
 def settle(app) -> None:
