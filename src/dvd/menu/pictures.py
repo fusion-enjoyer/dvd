@@ -116,7 +116,7 @@ def pick_frames(source: Path, info: SourceInfo, wanted: dict[float, tuple[float,
                 break
             scored.append((score, image))
         else:
-            out[key] = max(scored, key=lambda s: s[0])[2]
+            out[key] = max(scored, key=lambda s: s[0])[1]
     return out
 
 

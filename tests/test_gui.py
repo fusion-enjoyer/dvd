@@ -25,6 +25,17 @@ def app():
     return application
 
 
+def settle(app) -> None:
+    """Wait for background work and deliver its results, until nothing more is started (a
+    finished menu preview can start the next one when the page changed meanwhile)."""
+    pool = QThreadPool.globalInstance()
+    for _ in range(20):
+        pool.waitForDone(60000)
+        app.processEvents()
+        if pool.activeThreadCount() == 0:
+            return
+
+
 def test_every_label_key_has_turkish_text():
     keys = {k for steps in NAV.values() for _, k in steps}
     assert keys <= TEXTS["tr"].keys()
@@ -54,8 +65,7 @@ def test_open_video_creates_project_and_updates_budget(app, tmp_path: Path):
     )  # fmt: skip
     w = MainWindow()
     w._loaded(w._load(src))
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     project_file = tmp_path / "Örnek Film.dvd.yaml"
     assert project_file.is_file()
     assert w.current == "picture" and w.build_button.isEnabled()
@@ -108,8 +118,7 @@ def test_pro_editor_changes_crop_and_preprocessing(app, tmp_path: Path):
     )  # fmt: skip
     w = MainWindow(mode="pro")
     w._loaded(w._load(src))
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     editor, project_file = w.picture_page.editor, tmp_path / "duzen.dvd.yaml"
     assert "138" in editor.crop_hint.text()  # detected bars shown under "Otomatik"
 
@@ -127,8 +136,7 @@ def test_pro_editor_changes_crop_and_preprocessing(app, tmp_path: Path):
     kernel.setCurrentIndex(0)  # back to the profile value
     assert load(project_file).titles[0].video.overrides == {"deband": 3}
     assert deband.itemText(0) == t("pro.from_profile_value", value="1")
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     assert w.picture_page.well.image is not None
 
 
@@ -144,14 +152,12 @@ def test_frame_step_and_zoom(app, tmp_path: Path):
     w = MainWindow(mode="pro")
     w.resize(1280, 800)
     w._loaded(w._load(src))
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     first = w.preview_frame
     assert first == 20  # 40% of 50 frames
     w.step_frame(1)
     w.step_frame(1)  # the first request's result is dropped when it lands late
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     assert w.preview_frame == 21  # each step starts from the last shown frame
     assert "kare 21" in w.picture_page.timecode.text()
 
@@ -180,8 +186,7 @@ def test_chapters_page_edits_and_shows_frames(app, tmp_path: Path):
     )  # fmt: skip
     w = MainWindow(mode="pro")
     w._loaded(w._load(src))
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     page, project_file = w.chapters_page, tmp_path / "bolum.dvd.yaml"
     assert page.mode.currentData() == "from-source" and page.grid.rowCount() >= 2
     assert page.thumbs  # frames for the chapter list arrived
@@ -199,8 +204,7 @@ def test_chapters_page_edits_and_shows_frames(app, tmp_path: Path):
     def buttons(text):
         return [b for b in page.card.findChildren(QPushButton) if b.text() == t(text)]
 
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     buttons("chapters.thumb_here")[0].click()
     assert load(project_file).titles[0].thumbs == {"0:00:00.000": "0:00:03.000"}
     app.processEvents()
@@ -230,8 +234,7 @@ def test_menu_page_toggles_menus_and_previews_pages(app, tmp_path: Path):
     assert menus is not None and menus.background.frame.startswith("0:00:02.0")  # a quarter in
     w.show_page("menu")
     app.processEvents()
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     page = w.menu_page
     assert page.page_list.count() == 2  # main, languages (no chapters in the source -> one page)
     assert page.well.image is not None
@@ -280,8 +283,7 @@ def test_menu_page_try_mode_follows_the_keyboard(app, tmp_path: Path):
     QThreadPool.globalInstance().waitForDone(60000)
     w.show_page("menu")
     app.processEvents()
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     page = w.menu_page
     page.lit.changed.emit("try")
     for key in (Qt.Key.Key_Down, Qt.Key.Key_Return, Qt.Key.Key_Right, Qt.Key.Key_Return):
@@ -350,8 +352,7 @@ def test_menu_editor_moves_relabels_and_resets_buttons(app, tmp_path: Path):
     QThreadPool.globalInstance().waitForDone(60000)
     w.show_page("menu")
     app.processEvents()
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     page, project_file = w.menu_page, tmp_path / "duzen.dvd.yaml"
     page.lit.changed.emit("edit")
     assert page.canvas.isVisible() and page.canvas.current == "play"
@@ -360,44 +361,37 @@ def test_menu_editor_moves_relabels_and_resets_buttons(app, tmp_path: Path):
     page.label_edit.editingFinished.emit()
     edit = load(project_file).menus.pages[0].edits["play"]
     assert edit.rect == (0.55, 0.7, 0.3, 0.06) and edit.label == "Başlat"
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     assert page.canvas.rects["play"] == (0.55, 0.7, 0.3, 0.06)  # re-rendered with the edit
     page._reset_button()
     assert load(project_file).menus.pages[0].edits == {}
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     # Arrow targets by hand: "up" from Play wraps round to the last button.
     up = page.nav_combos["up"]
     assert up.itemText(0) == t("menu.edit.nav_auto", target=t("menu.edit.stay"))
     last = page.canvas.buttons[-1]
     up.setCurrentIndex(up.findData(last.id))
     assert load(project_file).menus.pages[0].edits["play"].up == last.id
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     play = next(b for b in page.canvas.buttons if b.id == "play")
     assert play.nav["up"] == last.id and page.nav_combos["up"].currentData() == last.id
     page.nav_combos["up"].setCurrentIndex(0)
     assert load(project_file).menus.pages[0].edits["play"].up is None
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     # A text layer: added, moved, retyped, removed.
     page._add_layer("text")
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     assert page.canvas.current == "layer-0" and "layer-0" in page.canvas.rects
     page.canvas.edited.emit("layer-0", (0.1, 0.1, 0.5, 0.1))
     page.label_edit.setText("Yönetmen kurgusu")
     page.label_edit.editingFinished.emit()
     layer = load(project_file).menus.pages[0].layers[0]
     assert layer.rect == (0.1, 0.1, 0.5, 0.1) and layer.text == "Yönetmen kurgusu"
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     assert page.reset.text() == t("menu.layer.remove")
     page._reset_button()
     assert load(project_file).menus.pages[0].layers == []
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     # Hidden clip next to Play: added from the editor, then removed again.
     from unittest import mock
 
@@ -408,8 +402,7 @@ def test_menu_editor_moves_relabels_and_resets_buttons(app, tmp_path: Path):
         page.add_hidden.click()
     hidden = load(project_file).menus.pages[0].hidden
     assert [(h.after, h.direction) for h in hidden] == [("play", "right")]
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     assert "egg1" in page.canvas.rects
     page.canvas.current = "egg1"
     page._button_selected("egg1")
@@ -557,8 +550,7 @@ def test_disc_map_opens_a_menu_page(app, tmp_path: Path):
     centre = canvas.boxes["page:languages"].center().toPoint()
     QTest.mouseClick(canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, centre)
     assert opened == ["languages"] and w.current == "menu"
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     page = w.menu_page
     assert page.previews[page.page_list.currentIndex()][0].id == "languages"
     # The right-click menu: a new page linked from the main page, saved with the project.
@@ -607,8 +599,7 @@ def test_queue_on_the_output_page(app, tmp_path: Path, monkeypatch):
     assert [j.state for j in jobs.load_jobs()] == ["waiting"] and queue.start.isEnabled()
     assert [queue.after_box.itemData(i) for i in range(3)] == ["nothing", "sleep", "shutdown"]
     queue.start.click()
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     assert [j.state for j in jobs.load_jobs()] == ["done"]
     assert "Kuyruk bitti: 1 disk hazır, 0 hata" in w.build_page.result.text()
     assert after == ["nothing"] and not queue.pause.isEnabled()
@@ -709,8 +700,7 @@ def test_cover_and_label_from_the_output_page(app, tmp_path: Path):
     w._loaded(w._load(src))
     QThreadPool.globalInstance().waitForDone(60000)
     w.build_page.cover_requested.emit()
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     folder = w._output_folder()
     assert w.build_page.cover_note.text() == f"Kapak ve etiket yazıldı: {folder}"
     assert sorted(p.suffix for p in folder.glob("*.pdf")) == [".pdf", ".pdf"]
@@ -733,8 +723,7 @@ def test_archive_from_the_output_page_and_open_it_again(app, tmp_path: Path):
     out = tmp_path / "paket" / "arsiv.zip"
     out.parent.mkdir()
     w._archive(False, out)
-    QThreadPool.globalInstance().waitForDone(60000)
-    app.processEvents()
+    settle(app)
     assert w.build_page.archive_note.text().startswith(f"Arşiv yazıldı: {out}")
     w.close()
     # Opened again: unpacked next to the archive, the source found where it was.

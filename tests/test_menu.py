@@ -333,6 +333,8 @@ def test_automatic_chapter_picture_skips_a_black_opening(tmp_path: Path):
     picked = pick_frames(src, info, {0.0: (0.0, 1.0, 2.5, 5.0), 3.0: ()}, (160, 90))
     assert lively(picked[0.0]) >= 18  # the black start was passed over for 2.5 s
     assert set(picked) == {0.0, 3.0}
+    dull = pick_frames(src, info, {0.5: (0.5, 1.0)}, (160, 90))  # every candidate is black
+    assert lively(dull[0.5]) < 18 and not dull[0.5].isNull()
 
 
 def test_menu_frames_are_decoded_once_and_only_as_needed(tmp_path: Path, monkeypatch):
