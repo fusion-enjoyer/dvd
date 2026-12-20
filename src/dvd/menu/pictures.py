@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections import OrderedDict
 from pathlib import Path
 
@@ -28,10 +29,13 @@ def to_qimage(rgb, n: int) -> QImage:
 _FRAMES: OrderedDict[tuple, QImage] = OrderedDict()
 _FRAMES_BUDGET = 192 * 1024 * 1024  # bytes of pixels kept
 _frames_bytes = 0
+_frames_lock = threading.Lock()  # previews render on worker threads
 
 
 def _remember(key: tuple, image: QImage) -> None:
     global _frames_bytes
+    if key in _FRAMES:
+        return
     _FRAMES[key] = image
     _frames_bytes += image.sizeInBytes()
     while _frames_bytes > _FRAMES_BUDGET and len(_FRAMES) > 1:
@@ -41,8 +45,9 @@ def _remember(key: tuple, image: QImage) -> None:
 
 def clear_frame_cache() -> None:
     global _frames_bytes
-    _FRAMES.clear()
-    _frames_bytes = 0
+    with _frames_lock:
+        _FRAMES.clear()
+        _frames_bytes = 0
 
 
 def frame_images(source: Path, info: SourceInfo, times: list[float],
@@ -65,14 +70,18 @@ def frame_images(source: Path, info: SourceInfo, times: list[float],
     out = {}
     for at in times:
         key = (*ident, w, h, round(at, 3)) if ident is not None else None
-        if key is not None and key in _FRAMES:
-            _FRAMES.move_to_end(key)
-            out[at] = _FRAMES[key]
+        with _frames_lock:
+            cached = _FRAMES.get(key) if key is not None else None
+            if cached is not None:
+                _FRAMES.move_to_end(key)
+        if cached is not None:
+            out[at] = cached
             continue
         small = scale_to_sd(grab(source, v, at), v, w, h, "bicubic", "709", vs.YUV444P16)
         out[at] = to_qimage(vs.core.resize.Point(small, format=vs.RGB24, matrix_in_s="709"), 0)
         if key is not None:
-            _remember(key, out[at])
+            with _frames_lock:
+                _remember(key, out[at])
     return out
 
 

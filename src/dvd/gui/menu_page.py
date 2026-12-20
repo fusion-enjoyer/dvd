@@ -103,6 +103,8 @@ class MenuEditorPage(QWidget):
         self.sim = None
         self.dirty = False
         self.request = 0
+        self.rendering = False  # a preview render runs in the background
+        self.render_again = False  # something changed while it ran: render once more after it
         self.wanted_page: str | None = None
         box = QVBoxLayout(self)
         box.setContentsMargins(24, 20, 24, 20)
@@ -347,6 +349,10 @@ class MenuEditorPage(QWidget):
             self.page_list.clear()
             self.well.set_image(None, 16 / 9, t("menu.off") if self.project else "")
             return
+        if self.rendering:  # one render at a time; quick edits fold into a single next one
+            self.render_again = True
+            return
+        self.rendering = True
         self.request += 1
         request = self.request
         self.status.setText(t("menu.rendering"))
@@ -354,8 +360,21 @@ class MenuEditorPage(QWidget):
         display = (round(frame[1] * frame[2]), frame[1])
         args = (self.project, self.infos, self.sources, self.project_dir, frame, display)
 
+        def finished() -> bool:
+            """True when this render is still the one wanted (nothing changed meanwhile)."""
+            self.rendering = False
+            if self.render_again:
+                self.render_again = False
+                self._refresh_preview()
+                return False
+            return request == self.request
+
+        def failed(message: str) -> None:
+            if finished():
+                self.status.setText(message)
+
         def done(previews) -> None:
-            if request != self.request:
+            if not finished():
                 return
             self.previews = previews
             current = self.page_list.currentIndex()
@@ -373,7 +392,7 @@ class MenuEditorPage(QWidget):
             self._new_simulator()
             self._show_preview()
 
-        tasks.run(lambda: render_preview(*args), done, self.status.setText)
+        tasks.run(lambda: render_preview(*args), done, failed)
 
     def select_page(self, page_id: str) -> None:
         """Show this page (e.g. clicked on the disc map); waits for the previews if needed."""
