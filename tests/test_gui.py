@@ -733,3 +733,33 @@ def test_archive_from_the_output_page_and_open_it_again(app, tmp_path: Path):
     src.unlink()
     with pytest.raises(ProjectError, match="kaynak video bulunamadı: arsiv.mkv"):
         MainWindow._load(out)
+
+
+def test_crash_log_records_start_errors_and_qt_warnings(app, tmp_path: Path, monkeypatch):
+    import faulthandler
+    import sys
+
+    from PySide6.QtCore import qInstallMessageHandler, qWarning
+
+    from dvd.gui import app as gui_app
+
+    monkeypatch.setenv("DVD_LOG_DIR", str(tmp_path))
+    (tmp_path / "dvd-studyo.log").write_text("previous run\n", encoding="utf-8")
+    hook = sys.excepthook
+    try:
+        path = gui_app._start_crash_log()
+        qWarning("bir uyarı")
+        try:
+            raise ValueError("yakalanmadı")
+        except ValueError:
+            sys.excepthook(*sys.exc_info())
+    finally:
+        sys.excepthook = hook
+        qInstallMessageHandler(None)
+        faulthandler.enable(sys.__stderr__)
+        gui_app._crash_log.close()
+        gui_app._crash_log = None
+    text = path.read_text(encoding="utf-8")
+    assert "started, pid" in text and "qt QtWarningMsg: bir uyarı" in text
+    assert "ValueError: yakalanmadı" in text
+    assert (tmp_path / "dvd-studyo.1.log").read_text(encoding="utf-8") == "previous run\n"
