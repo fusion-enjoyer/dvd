@@ -14,6 +14,10 @@ import uuid
 
 import vapoursynth as vs
 
+from dvd.video.prefetch import Prefetcher, frame_bytes
+
+__all__ = ["FrameServer", "FrameServerError", "check_clip", "frame_bytes", "pack_header"]
+
 PROTOCOL_VERSION = 1
 FORMAT_YV12 = 1
 HEADER = struct.Struct("<4sIiiIIiI")
@@ -40,11 +44,6 @@ def pack_header(clip: vs.VideoNode) -> bytes:
         clip.num_frames,
         FORMAT_YV12,
     )
-
-
-def frame_bytes(frame: vs.VideoFrame) -> bytes:
-    """Y, U and V planes of a YUV420P8 frame, rows packed without padding."""
-    return b"".join(memoryview(frame[plane]).tobytes() for plane in range(3))
 
 
 def check_clip(clip: vs.VideoNode) -> None:
@@ -145,15 +144,14 @@ class FrameServer:
             threading.Thread(target=self._serve_client, args=(handle,), daemon=True).start()
 
     def _serve_client(self, handle: int) -> None:
+        frames = Prefetcher(self.clip)  # each client (pass) reads ahead on its own
         try:
             _write_all(handle, self._header)
             while True:
                 (n,) = REQUEST.unpack(_read_exact(handle, REQUEST.size))
                 if n < 0:
                     return
-                n = min(n, self.clip.num_frames - 1)
-                with self.clip.get_frame(n) as frame:
-                    _write_all(handle, frame_bytes(frame))
+                _write_all(handle, frames.get(n))
                 self.frames_served += 1
         except (BrokenPipeError, OSError):
             return
